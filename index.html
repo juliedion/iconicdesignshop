@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="description" content="Apparel and custom promo goods from Iconic Design Shop." />
+    <title>Iconic Design Shop — Be remembered.</title>
+    <link rel="icon" type="image/svg+xml" href="iconic-favicon.svg?v=5" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;500;600;700&family=Cormorant+Garamond:wght@300;400;500&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css?v=29" />
+    <script src="app.js?v=2" defer></script>
+  </head>
+  <body>
+    <div class="announcement">
+      <span>BE REMEMBERED.</span>
+      <span class="announcement-note">Made to wear, share &amp; keep.</span>
+      <a href="https://apps.shopify.com/ninja-pod" target="_blank" rel="noreferrer">Printed on demand with Ninja POD <span aria-hidden="true">↗</span></a>
+    </div>
+
+    <header class="site-header">
+      <a class="wordmark" href="#top" aria-label="Iconic Design Shop home">
+        <img src="iconic-logo.png?v=2" alt="Iconic Design Shop" />
+      </a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="#shop">Shop all</a>
+        <a href="#shop" data-nav-category="Apparel">Apparel</a>
+        <a href="#shop" data-nav-category="Promo">Promo goods</a>
+      </nav>
+      <div class="header-actions">
+        <label class="search-box">
+          <span class="sr-only">Search products</span>
+          <span class="search-glyph" aria-hidden="true">⌕</span>
+          <input id="search-input" type="search" placeholder="Find your thing" autocomplete="off" />
+        </label>
+        <button class="bag-button" id="open-cart" type="button" aria-label="Open shopping bag">Bag <span id="cart-count">0</span></button>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="intro" aria-labelledby="page-title">
+        <div class="intro-copy">
+          <p class="eyebrow"><span class="eyebrow-dot"></span> THE ICONIC GOODS DEPARTMENT</p>
+          <h1 id="page-title">Be<br /><span>remembered.</span></h1>
+          <p class="intro-description">Wear it out. Take it everywhere. Make it unmistakably yours.</p>
+          <a class="shop-link" href="#shop">Find your new favorite <span aria-hidden="true">↓</span></a>
+        </div>
+        <div class="intro-art" role="group" aria-label="Featured Iconic apparel">
+          <div class="art-label">ISSUE 01 <span>●</span> ALWAYS IN ROTATION</div>
+          <img class="intro-photo hero-shot-one" src="https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=1800&q=85" alt="Iconic everyday white T-shirt" />
+          <img class="intro-photo hero-shot-two" src="https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=1800&q=85" alt="Iconic studio hoodie" />
+          <img class="intro-photo hero-shot-three" src="https://images.unsplash.com/photo-1576566588028-4147f3842f27?auto=format&fit=crop&w=1800&q=85" alt="Iconic weekend crewneck" />
+          <div class="art-sticker">MAKE<br />IT<br /><b>ICONIC</b></div>
+          <div class="art-caption">EVERYDAY<br />UNIFORMS</div>
+        </div>
+      </section>
+
+      <section class="shop-section" id="shop" aria-labelledby="shop-title">
+        <div class="shop-heading">
+          <div>
+            <p class="eyebrow">A LITTLE BIT OF EVERYTHING</p>
+            <h2 id="shop-title">The good stuff<span class="period">.</span></h2>
+          </div>
+          <p class="result-count" id="result-count" aria-live="polite"></p>
+        </div>
+        <div class="shop-toolbar">
+          <div class="category-list" id="category-list" role="group" aria-label="Filter by category">
+            <button class="category-button is-active" data-category="All" type="button">All goods</button>
+            <button class="category-button" data-category="Apparel" type="button">Apparel</button>
+            <button class="category-button" data-category="Bags" type="button">Bags</button>
+            <button class="category-button" data-category="Drinkware" type="button">Drinkware</button>
+            <button class="category-button" data-category="Promo" type="button">Promo &amp; more</button>
+          </div>
+          <label class="sort-control">Sort by
+            <select id="sort-select" aria-label="Sort products">
+              <option value="featured">Featured</option>
+              <option value="price-low">Price: low to high</option>
+              <option value="price-high">Price: high to low</option>
+              <option value="name">Name</option>
+            </select>
+          </label>
+        </div>
+        <div class="product-grid" id="product-grid" aria-live="polite"></div>
+        <div class="empty-state" id="empty-state" hidden>
+          <p class="empty-mark">Nothing here yet.</p>
+          <p>Try another search or category.</p>
+          <button class="text-button" id="reset-filters" type="button">Show all goods</button>
+        </div>
+      </section>
+
+      <section class="made-for" aria-label="Made for your everyday">
+        <div class="made-for-image">
+          <img src="https://images.unsplash.com/photo-1551232864-3f0890e580d9?auto=format&fit=crop&w=1200&q=85" alt="Colorful folded apparel ready to wear" loading="lazy" />
+          <span class="image-tag">YOUR DAILY<br />LINEUP</span>
+        </div>
+        <div class="made-for-copy">
+          <p class="eyebrow">MADE FOR REAL LIFE</p>
+          <h2>From the first<br />wear to the<br /><em>everyday favorite.</em></h2>
+          <p>Thoughtful staples and useful little extras, designed to go wherever the day takes you.</p>
+          <a href="#shop" class="shop-link">Explore the collection <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <a class="wordmark footer-wordmark" href="#top" aria-label="Iconic Design Shop home"><img src="iconic-logo.png?v=2" alt="" /></a>
+      <p>Be remembered.</p>
+      <a href="https://apps.shopify.com/ninja-pod" target="_blank" rel="noreferrer">Powered by good ideas &amp; Ninja POD ↗</a>
+      <span class="footer-year">© <span id="year"></span> Iconic Design Shop</span>
+    </footer>
+
+    <div class="overlay" id="overlay" hidden></div>
+    <aside class="cart-drawer" id="cart-drawer" aria-labelledby="cart-title" aria-modal="true" role="dialog" aria-hidden="true">
+      <div class="drawer-header">
+        <div><p class="eyebrow">YOUR PICKS</p><h2 id="cart-title">The bag <span id="drawer-count">(0)</span></h2></div>
+        <button class="close-button" id="close-cart" type="button" aria-label="Close shopping bag">×</button>
+      </div>
+      <div class="cart-lines" id="cart-lines"></div>
+      <div class="cart-empty" id="cart-empty"><span class="empty-bag">i.</span><p>Your bag is taking a little break.</p><button class="text-button" id="continue-shopping" type="button">Keep looking</button></div>
+      <div class="cart-footer" id="cart-footer" hidden>
+        <div class="subtotal-row"><span>Subtotal</span><strong id="cart-subtotal">$0.00</strong></div>
+        <p class="shipping-note">Shipping and taxes calculated at checkout.</p>
+        <button class="checkout-button" id="checkout-button" type="button">Continue to checkout <span aria-hidden="true">↗</span></button>
+        <p class="checkout-note" id="checkout-note"></p>
+      </div>
+    </aside>
+
+    <dialog class="product-dialog" id="product-dialog" aria-labelledby="dialog-title">
+      <button class="close-button dialog-close" id="close-product" type="button" aria-label="Close product details">×</button>
+      <div class="dialog-image-wrap"><img id="dialog-image" src="" alt="" /></div>
+      <div class="dialog-info">
+        <p class="eyebrow" id="dialog-category"></p>
+        <h2 id="dialog-title"></h2>
+        <p class="dialog-price" id="dialog-price"></p>
+        <p class="dialog-description" id="dialog-description"></p>
+        <label class="variant-label" id="variant-label" for="variant-select">Choose an option</label>
+        <select id="variant-select"></select>
+        <button class="add-button dialog-add" id="dialog-add" type="button">Add to bag <span aria-hidden="true">+</span></button>
+        <p class="dialog-shipping">Made to order. Ships with care.</p>
+      </div>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

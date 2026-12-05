@@ -1,0 +1,289 @@
+"use strict";
+
+const http = require("node:http");
+const path = require("node:path");
+const { readFile } = require("node:fs/promises");
+
+const ROOT = __dirname;
+const MAX_BODY_BYTES = 64 * 1024;
+const PUBLIC_FILES = new Map([
+  ["/", "index.html"],
+  ["/index.html", "index.html"],
+  ["/styles.css", "styles.css"],
+  ["/app.js", "app.js"],
+  ["/iconic-logo.png", "iconic-logo.png"],
+  ["/iconic-favicon.png", "iconic-favicon.png"],
+  ["/iconic-favicon.svg", "iconic-favicon.svg"]
+]);
+
+const CART_FIELDS = `id checkoutUrl totalQuantity cost { subtotalAmount { amount currencyCode } }
+  lines(first: 100) {
+    nodes {
+      id quantity
+      merchandise { ... on ProductVariant { id title price { amount currencyCode } product { title featuredImage { url altText } } } }
+    }
+  }`;
+
+const CATALOG_QUERY = `query StoreCatalog($productCursor: String, $collectionCursor: String) {
+  products(first: 100, after: $productCursor, sortKey: BEST_SELLING) {
+    nodes {
+      id title description productType availableForSale
+      featuredImage { url altText }
+      collections(first: 25) { nodes { id title handle } }
+      variants(first: 100) {
+        nodes { id title availableForSale price { amount currencyCode } selectedOptions { name value } image { url altText } }
+      }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+  collections(first: 100, after: $collectionCursor, sortKey: TITLE) {
+    nodes { id title handle }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function sendJson(response, status, payload) {
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff"
+  });
+  response.end(JSON.stringify(payload));
+}
+
+function getShopifyConfig(env) {
+  const rawDomain = String(env.SHOPIFY_STORE_DOMAIN || "").trim();
+  const privateToken = String(env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN || "").trim();
+  const publicToken = String(env.SHOPIFY_STOREFRONT_ACCESS_TOKEN || "").trim();
+  const token = privateToken || publicToken;
+  const tokenHeader = privateToken ? "Shopify-Storefront-Private-Token" : "X-Shopify-Storefront-Access-Token";
+  const apiVersion = String(env.SHOPIFY_API_VERSION || "2026-10").trim();
+  if (!rawDomain || !token) throw new HttpError(503, "Shopify is not configured on the server.");
+
+  const domain = rawDomain.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+  if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(domain)) {
+    throw new HttpError(500, "SHOPIFY_STORE_DOMAIN must be a *.myshopify.com hostname.");
+  }
+  if (!/^\d{4}-\d{2}$/.test(apiVersion)) throw new HttpError(500, "SHOPIFY_API_VERSION is invalid.");
+  return { domain, token, tokenHeader, apiVersion };
+}
+
+async function shopifyRequest(env, fetchImpl, query, variables = {}) {
+  const { domain, token, tokenHeader, apiVersion } = getShopifyConfig(env);
+  let response;
+  try {
+    response = await fetchImpl(`https://${domain}/api/${apiVersion}/graphql.json`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        [tokenHeader]: token
+      },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(15000)
+    });
+  } catch {
+    throw new HttpError(502, "Shopify could not be reached. Please try again.");
+  }
+
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new HttpError(502, "Shopify returned an unreadable response.");
+  }
+  if (!response.ok || result.errors?.length) {
+    throw new HttpError(502, "Shopify could not complete that request.");
+  }
+  return result.data;
+}
+
+async function readJson(request) {
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of request) {
+    bytes += chunk.length;
+    if (bytes > MAX_BODY_BYTES) throw new HttpError(413, "Request body is too large.");
+    chunks.push(chunk);
+  }
+  if (!bytes) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new HttpError(400, "Request body must be valid JSON.");
+  }
+}
+
+function requireShopifyId(value, type, label) {
+  if (typeof value !== "string" || !value.startsWith(`gid://shopify/${type}/`) || value.length > 512) {
+    throw new HttpError(400, `${label} is invalid.`);
+  }
+  return value;
+}
+
+function validateAddLines(lines) {
+  if (!Array.isArray(lines) || lines.length < 1 || lines.length > 100) {
+    throw new HttpError(400, "Provide between 1 and 100 cart lines.");
+  }
+  return lines.map((line) => {
+    const merchandiseId = requireShopifyId(line?.merchandiseId, "ProductVariant", "Variant ID");
+    const quantity = Number(line?.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
+      throw new HttpError(400, "Quantity must be between 1 and 99.");
+    }
+    return { merchandiseId, quantity };
+  });
+}
+
+function assertMutationSucceeded(payload) {
+  if (payload?.userErrors?.length) throw new HttpError(400, payload.userErrors[0].message);
+  if (!payload?.cart) throw new HttpError(502, "Shopify did not return an updated cart.");
+  return payload.cart;
+}
+
+async function handleApi(request, response, url, env, fetchImpl) {
+  if (request.method === "GET" && url.pathname === "/api/status") {
+    const hasToken = String(env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN || "").trim()
+      || String(env.SHOPIFY_STOREFRONT_ACCESS_TOKEN || "").trim();
+    return sendJson(response, 200, {
+      configured: Boolean(String(env.SHOPIFY_STORE_DOMAIN || "").trim() && hasToken)
+    });
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/catalog") {
+    const productCursor = url.searchParams.get("productCursor") || null;
+    const collectionCursor = url.searchParams.get("collectionCursor") || null;
+    const catalog = await shopifyRequest(env, fetchImpl, CATALOG_QUERY, { productCursor, collectionCursor });
+    return sendJson(response, 200, catalog);
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/cart") {
+    const cartId = requireShopifyId(url.searchParams.get("id"), "Cart", "Cart ID");
+    const result = await shopifyRequest(
+      env,
+      fetchImpl,
+      `query StoreCart($id: ID!) { cart(id: $id) { ${CART_FIELDS} } }`,
+      { id: cartId }
+    );
+    if (!result.cart) throw new HttpError(404, "Cart not found.");
+    return sendJson(response, 200, { cart: result.cart });
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/cart") {
+    const body = await readJson(request);
+    const lines = validateAddLines(body.lines);
+    let data;
+    let payload;
+    if (body.cartId) {
+      const cartId = requireShopifyId(body.cartId, "Cart", "Cart ID");
+      data = await shopifyRequest(
+        env,
+        fetchImpl,
+        `mutation AddCartLines($cartId: ID!, $lines: [CartLineInput!]!) { cartLinesAdd(cartId: $cartId, lines: $lines) { cart { ${CART_FIELDS} } userErrors { message } } }`,
+        { cartId, lines }
+      );
+      payload = data.cartLinesAdd;
+    } else {
+      data = await shopifyRequest(
+        env,
+        fetchImpl,
+        `mutation CreateCart($input: CartInput!) { cartCreate(input: $input) { cart { ${CART_FIELDS} } userErrors { message } } }`,
+        { input: { lines } }
+      );
+      payload = data.cartCreate;
+    }
+    return sendJson(response, 200, { cart: assertMutationSucceeded(payload) });
+  }
+
+  if (request.method === "PATCH" && url.pathname === "/api/cart") {
+    const body = await readJson(request);
+    const cartId = requireShopifyId(body.cartId, "Cart", "Cart ID");
+    if (!Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 100) {
+      throw new HttpError(400, "Provide between 1 and 100 cart lines.");
+    }
+    const lines = body.lines.map((line) => {
+      const id = requireShopifyId(line?.id, "CartLine", "Cart line ID");
+      const quantity = Number(line?.quantity);
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
+        throw new HttpError(400, "Quantity must be between 1 and 99.");
+      }
+      return { id, quantity };
+    });
+    const data = await shopifyRequest(
+      env,
+      fetchImpl,
+      `mutation UpdateCartLines($cartId: ID!, $lines: [CartLineUpdateInput!]!) { cartLinesUpdate(cartId: $cartId, lines: $lines) { cart { ${CART_FIELDS} } userErrors { message } } }`,
+      { cartId, lines }
+    );
+    return sendJson(response, 200, { cart: assertMutationSucceeded(data.cartLinesUpdate) });
+  }
+
+  if (request.method === "DELETE" && url.pathname === "/api/cart") {
+    const body = await readJson(request);
+    const cartId = requireShopifyId(body.cartId, "Cart", "Cart ID");
+    if (!Array.isArray(body.lineIds) || body.lineIds.length < 1 || body.lineIds.length > 250) {
+      throw new HttpError(400, "Provide between 1 and 250 cart line IDs.");
+    }
+    const lineIds = body.lineIds.map((id) => requireShopifyId(id, "CartLine", "Cart line ID"));
+    const data = await shopifyRequest(
+      env,
+      fetchImpl,
+      `mutation RemoveCartLines($cartId: ID!, $lineIds: [ID!]!) { cartLinesRemove(cartId: $cartId, lineIds: $lineIds) { cart { ${CART_FIELDS} } userErrors { message } } }`,
+      { cartId, lineIds }
+    );
+    return sendJson(response, 200, { cart: assertMutationSucceeded(data.cartLinesRemove) });
+  }
+
+  throw new HttpError(404, "API route not found.");
+}
+
+function contentType(file) {
+  if (file.endsWith(".html")) return "text/html; charset=utf-8";
+  if (file.endsWith(".css")) return "text/css; charset=utf-8";
+  if (file.endsWith(".js")) return "text/javascript; charset=utf-8";
+  if (file.endsWith(".svg")) return "image/svg+xml";
+  if (file.endsWith(".png")) return "image/png";
+  return "application/octet-stream";
+}
+
+function createServer({ env = process.env, fetchImpl = fetch } = {}) {
+  return http.createServer(async (request, response) => {
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    const url = new URL(request.url, "http://localhost");
+    try {
+      if (url.pathname.startsWith("/api/")) {
+        await handleApi(request, response, url, env, fetchImpl);
+        return;
+      }
+      if (request.method !== "GET" && request.method !== "HEAD") throw new HttpError(405, "Method not allowed.");
+      const file = PUBLIC_FILES.get(url.pathname);
+      if (!file) throw new HttpError(404, "Not found.");
+      const content = await readFile(path.join(ROOT, file));
+      response.writeHead(200, {
+        "Content-Type": contentType(file),
+        "Cache-Control": file === "index.html" ? "no-cache" : "public, max-age=300"
+      });
+      response.end(request.method === "HEAD" ? undefined : content);
+    } catch (error) {
+      const status = error instanceof HttpError ? error.status : 500;
+      if (status >= 500) console.error("Request failed:", error.message);
+      if (!response.headersSent) sendJson(response, status, { error: error.message || "Unexpected server error." });
+      else response.end();
+    }
+  });
+}
+
+if (require.main === module) {
+  const port = Number(process.env.PORT || 3000);
+  const server = createServer();
+  server.listen(port, "0.0.0.0", () => console.log(`Iconic Design Shop listening on ${port}`));
+}
+
+module.exports = { createServer };
