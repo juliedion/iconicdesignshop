@@ -87,6 +87,7 @@ function normalizeShopifyProduct(product) {
   const featuredVariant = variants.find((variant) => variant.available) || variants[0];
   return {
     id: product.id,
+    handle: product.handle,
     title: product.title,
     description: product.description,
     category: collections[0]?.title || getCategory(product),
@@ -217,10 +218,23 @@ function renderProducts() {
     </article>`).join("");
 }
 
-function openProduct(productId) {
+function getProductHandle(product) {
+  if (product.handle) return product.handle;
+  const titleSlug = String(product.title || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return titleSlug || product.id;
+}
+
+function productPath(product) {
+  return `/products/${encodeURIComponent(getProductHandle(product))}`;
+}
+
+function openProduct(productId, updateHistory = true) {
   const product = state.products.find((item) => item.id === productId);
   if (!product) return;
   state.activeProduct = product;
+  if (updateHistory && location.pathname !== productPath(product)) {
+    history.pushState({ productId }, "", productPath(product));
+  }
   document.querySelector("#dialog-image").src = product.image;
   document.querySelector("#dialog-image").alt = product.alt || product.title;
   document.querySelector("#dialog-category").textContent = getCategory(product);
@@ -237,6 +251,28 @@ function openProduct(productId) {
   }).join("");
   document.querySelector("#dialog-add").disabled = product.available === false || !options.some((variant) => typeof variant === "string" || variant.available !== false);
   elements.dialog.showModal();
+}
+
+function syncProductRoute() {
+  const match = location.pathname.match(/^\/products\/([^/]+)\/?$/);
+  if (!match) {
+    if (elements.dialog.open) elements.dialog.close();
+    return;
+  }
+
+  let handle;
+  try {
+    handle = decodeURIComponent(match[1]);
+  } catch {
+    history.replaceState({}, "", "/");
+    return;
+  }
+  const product = state.products.find((item) => getProductHandle(item) === handle);
+  if (!product) {
+    history.replaceState({}, "", "/");
+    return;
+  }
+  if (!elements.dialog.open || state.activeProduct?.id !== product.id) openProduct(product.id, false);
 }
 
 function saveCart() {
@@ -404,6 +440,9 @@ function bindEvents() {
   });
   document.querySelector("#dialog-add").addEventListener("click", addToCart);
   document.querySelector("#close-product").addEventListener("click", () => elements.dialog.close());
+  elements.dialog.addEventListener("close", () => {
+    if (location.pathname.startsWith("/products/")) history.replaceState({}, "", "/");
+  });
   elements.dialog.addEventListener("click", (event) => { if (event.target === elements.dialog) elements.dialog.close(); });
   document.querySelector("#open-cart").addEventListener("click", () => setCartOpen(true));
   document.querySelector("#close-cart").addEventListener("click", () => setCartOpen(false));
@@ -417,6 +456,7 @@ function bindEvents() {
   });
   document.querySelector("#checkout-button").addEventListener("click", checkout);
   document.addEventListener("keydown", (event) => { if (event.key === "Escape") setCartOpen(false); });
+  window.addEventListener("popstate", syncProductRoute);
 }
 
 async function initialize() {
@@ -451,6 +491,7 @@ async function initialize() {
     renderCart();
   }
   renderProducts();
+  syncProductRoute();
 }
 
 initialize();

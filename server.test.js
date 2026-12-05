@@ -1,8 +1,10 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const http = require("node:http");
 const { after, test } = require("node:test");
 const { createServer } = require("./server");
+const { createVercelHandler } = require("./vercel-handler");
 
 async function startTestServer(options = {}) {
   const server = createServer(options);
@@ -21,8 +23,9 @@ test("demo mode serves the storefront and does not expose server files", async (
   const { server, origin } = await startTestServer({ env: {} });
   context.after(() => closeServer(server));
 
-  const [homepage, status, catalog, serverSource, envFile] = await Promise.all([
+  const [homepage, productPage, status, catalog, serverSource, envFile] = await Promise.all([
     fetch(`${origin}/`),
+    fetch(`${origin}/products/the-everyday-tee`),
     fetch(`${origin}/api/status`),
     fetch(`${origin}/api/catalog`),
     fetch(`${origin}/server.js`),
@@ -31,10 +34,25 @@ test("demo mode serves the storefront and does not expose server files", async (
 
   assert.equal(homepage.status, 200);
   assert.equal((await homepage.text()).includes("Iconic Design Shop"), true);
+  assert.equal(productPage.status, 200);
+  assert.equal((await productPage.text()).includes("id=\"product-dialog\""), true);
   assert.deepEqual(await status.json(), { configured: false });
   assert.equal(catalog.status, 503);
   assert.equal(serverSource.status, 404);
   assert.equal(envFile.status, 404);
+});
+
+test("Vercel API adapter routes status requests through the shared handler", async (context) => {
+  const server = http.createServer(createVercelHandler("/api/status", { env: {} }));
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  context.after(() => closeServer(server));
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/status`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { configured: false });
 });
 
 test("catalog uses server environment credentials and returns Shopify collections", async (context) => {

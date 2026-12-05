@@ -4,7 +4,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { readFile } = require("node:fs/promises");
 
-const ROOT = __dirname;
+const PUBLIC_ROOT = path.join(__dirname, "public");
 const MAX_BODY_BYTES = 64 * 1024;
 const PUBLIC_FILES = new Map([
   ["/", "index.html"],
@@ -27,7 +27,7 @@ const CART_FIELDS = `id checkoutUrl totalQuantity cost { subtotalAmount { amount
 const CATALOG_QUERY = `query StoreCatalog($productCursor: String, $collectionCursor: String) {
   products(first: 100, after: $productCursor, sortKey: BEST_SELLING) {
     nodes {
-      id title description productType availableForSale
+      id title handle description productType availableForSale
       featuredImage { url altText }
       collections(first: 25) { nodes { id title handle } }
       variants(first: 100) {
@@ -263,9 +263,10 @@ function createServer({ env = process.env, fetchImpl = fetch } = {}) {
         return;
       }
       if (request.method !== "GET" && request.method !== "HEAD") throw new HttpError(405, "Method not allowed.");
-      const file = PUBLIC_FILES.get(url.pathname);
+      const file = PUBLIC_FILES.get(url.pathname)
+        || (/^\/products\/[^/]+\/?$/.test(url.pathname) ? "index.html" : null);
       if (!file) throw new HttpError(404, "Not found.");
-      const content = await readFile(path.join(ROOT, file));
+      const content = await readFile(path.join(PUBLIC_ROOT, file));
       response.writeHead(200, {
         "Content-Type": contentType(file),
         "Cache-Control": file === "index.html" ? "no-cache" : "public, max-age=300"
@@ -286,4 +287,4 @@ if (require.main === module) {
   server.listen(port, "0.0.0.0", () => console.log(`Iconic Design Shop listening on ${port}`));
 }
 
-module.exports = { createServer };
+module.exports = { createServer, handleApi, HttpError, sendJson };

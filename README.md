@@ -4,7 +4,7 @@ Responsive apparel and promo-goods storefront using a same-origin Node API proxy
 
 ## Requirements
 
-- Node.js 20 or newer
+- Node.js 24.x
 - A Shopify store with the Ninja POD app installed
 - A Storefront API token with product/collection read and cart permissions (prefer a private token for the server)
 
@@ -36,8 +36,26 @@ Open `http://localhost:3000`. If the server environment is not configured, the s
 3. Keep product data and collection membership in Shopify/Ninja POD. The storefront reads Shopify's paginated products and collections rather than maintaining a second catalog.
 4. Shopify's `checkoutUrl` sends customers to Shopify-hosted checkout. Run a real test order and confirm Ninja POD receives it before advertising the store as live.
 
-## Hosting
+## Vercel deployment
 
-The app must run as a Node.js service for the private-token proxy. Configure the host to run `npm start`, provide the environment variables in its server-side environment settings, and serve the app over HTTPS. Do not copy secrets into `index.html`, `app.js`, `.env.example`, or the Bluehost ZIP. Confirm the hosting plan supports a persistent Node.js app; if it only serves static files, host the Node API on a compatible Node/serverless platform and point the storefront to that same-origin proxy via the hosting provider's routing setup.
+Import `juliedion/iconicdesignshop` in Vercel and use these Build & Development settings:
 
-Run the local proxy tests with `npm test`.
+- **Application Preset:** Other
+- **Root Directory:** `.`
+- **Build Command:** `npm run build` (runs the proxy test suite)
+- **Output Directory:** `public`
+- **Install Command:** `npm install`
+- **Node.js Version:** `24.x`
+
+`vercel.json` is included to set the static output directory and rewrite `/products/:handle` to the storefront shell so a product detail URL works on direct visits and refreshes. The `/api` directory is auto-detected as Node.js Vercel Functions; no custom API rewrite is needed.
+
+Add these server-side environment variables in Vercel Project Settings for Production, Preview, and Development as appropriate:
+
+- `SHOPIFY_STORE_DOMAIN`: the store's `*.myshopify.com` hostname
+- `SHOPIFY_STOREFRONT_PRIVATE_TOKEN`: preferred private Storefront token
+- `SHOPIFY_API_VERSION`: optional; defaults to `2026-10`
+- `SHOPIFY_STOREFRONT_ACCESS_TOKEN`: optional public-token fallback if a private token is unavailable
+
+Never add token values to GitHub or `NEXT_PUBLIC_*` variables. Do not set `PORT` for Vercel Functions. The current repository contains no real Shopify credentials, so deployments remain in demo mode until the server-side variables are configured.
+
+The Vercel `public/` directory contains the existing HTML/CSS/JS storefront and brand assets. Node API functions live under `api/`; `server.js` remains the local Node server. Run `npm test` locally to validate the Shopify proxy.
